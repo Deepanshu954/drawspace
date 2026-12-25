@@ -51,7 +51,7 @@ export default async function SharePage({ params }: SharePageProps) {
       scene_data,
       created_at,
       updated_at,
-      owner:profiles!boards_owner_id_fkey(id, name, email, role, is_active, created_at, updated_at)
+      owner:profiles!boards_owner_id_fkey(id, name)
     `)
     .eq('id', shareLink.board_id)
     .single();

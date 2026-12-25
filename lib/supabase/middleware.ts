@@ -67,14 +67,18 @@ export async function updateSession(request: NextRequest) {
       .eq('id', user.id)
       .single();
 
-    // If account deactivated
+    // Signed in, but deactivated or not approved yet
     if (profile && !profile.is_active) {
+      await supabase.auth.signOut();
+      // Redirecting /login to /login would never end. API routes check the rights themselves.
+      if (isAuthPage || isPublicShare || isApiRoute) {
+        return supabaseResponse;
+      }
       const url = request.nextUrl.clone();
       url.pathname = '/login';
       url.searchParams.set('error', 'deactivated');
       const response = NextResponse.redirect(url);
-      response.cookies.delete('sb-access-token');
-      response.cookies.delete('sb-refresh-token');
+      supabaseResponse.cookies.getAll().forEach((cookie) => response.cookies.set(cookie));
       return response;
     }
 

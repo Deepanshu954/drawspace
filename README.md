@@ -1,122 +1,61 @@
-# DrawSpace — Private Collaborative Whiteboard
+# DrawSpace
 
-DrawSpace is a private, lightweight collaborative workspace where small trusted groups can create Excalidraw whiteboards, save them permanently to PostgreSQL, collaborate live in real time, and control granular access permissions (Owner, Editor, Viewer, Share Links).
+A private workspace for small teams: shared Excalidraw whiteboards that several people can edit at once, a chat and a library of code snippets. New members can only get in after an admin approves them.
 
----
+**[Open the site](https://exclidraw-one.vercel.app)** · Next.js 16, TypeScript, Supabase (PostgreSQL, Auth, Realtime)
 
-## 🚀 Core Features
+## What it does
 
-- 🎨 **Full Excalidraw Engine**: Embedded official `@excalidraw/excalidraw` editor without forks or canvas compromises.
-- ⚡ **Real-Time Collaboration**: Instant peer drawing synchronization using Supabase Realtime Broadcast with echo suppression.
-- 👥 **Live Presence**: Online collaborator indicators showing active teammate avatars with unique color assignments.
-- 💾 **Debounced Autosave**: Automatic background persistence (1000ms debounce) to PostgreSQL JSONB storage with status indicators ("Saved", "Saving...", "Offline").
-- 🛡️ **PostgreSQL Row Level Security (RLS)**: Enforced database-level authorization for boards, members, and share links.
-- 🔒 **Admin User Management**: Admin panel to create users, issue temporary credentials, reset passwords, toggle active/disabled states, and oversee workspace boards.
-- 🔗 **Cryptographic Share Links**: Shareable links with SHA-256 token hashing, custom permission levels (View/Edit), and revocation support.
-- 📱 **Clean Responsive UI**: Modern dashboard with "My Boards", "Shared with Me", search filtering, and mobile/tablet friendliness.
+- **Whiteboards** save themselves one second after the last change. You can see who else is on a board and what they draw.
+- **Sharing** works with members (view or edit) or with a link. Links can expire or be switched off. The database only stores a hash of each link's token.
+- **Chat** has open channels, private channels and direct messages, with answers, reactions and files.
+- **Admin pages** approve new members, reset passwords and deactivate accounts.
 
----
+## Who may see what
 
-## 🛠️ Tech Stack
+The browser talks to the database directly, so the database itself has to protect the data. PostgreSQL's row level security does this:
 
-| Layer | Technology |
-|---|---|
-| Frontend | Next.js 16 (App Router) + TypeScript + Tailwind CSS |
-| Drawing Engine | `@excalidraw/excalidraw` (React Component) |
-| Authentication | Supabase Auth (HttpOnly SSR session cookies) |
-| Database | Supabase PostgreSQL + Row Level Security (RLS) |
-| Realtime Sync | Supabase Realtime Broadcast & Presence |
-| Deployment | Vercel |
+```mermaid
+flowchart LR
+    B["Browser"] -->|"user's token"| R{"Row level security"}
+    R -->|"approved and allowed"| D[("PostgreSQL")]
+    R -->|"everything else"| X["No rows"]
+    S["Server routes"] -->|"server key"| D
+```
 
----
+- Accounts that wait for approval see nothing except their own profile.
+- Only admins can change a role or approve an account. The sign-up data has no influence on it.
+- Direct messages are visible to the two people in the chat, private channels to their members and admins.
 
-## 📦 Getting Started
+The rules are in [`supabase/migrations/005_close_access_holes.sql`](supabase/migrations/005_close_access_holes.sql). [17 tests](supabase/tests/access_rules.sql) try to break them on every pull request.
 
-### 1. Prerequisites
-- Node.js 18+ (tested on Node 20 / 22 / 26)
-- A Supabase project (Free tier or higher)
+## Run it
 
-### 2. Configure Environment Variables
-Copy `.env.example` to `.env.local`:
+You need Node.js 20 or newer and a free [Supabase](https://supabase.com) project.
+
+1. In the Supabase SQL editor, run the files `001` to `005` from [`supabase/migrations`](supabase/migrations) in this order.
+2. Turn off public sign-ups in Supabase under *Authentication*. DrawSpace has its own registration, which works through the server.
+3. Start the app:
+
+   ```bash
+   git clone https://github.com/Deepanshu954/drawspace.git
+   cd drawspace
+   npm ci
+   cp .env.example .env.local    # enter the address and keys of your project
+   npm run dev
+   ```
+
+4. Open <http://localhost:3000> and register. **The first account becomes the admin**, so do this before you share the address.
+
+## Tests
 
 ```bash
-cp .env.example .env.local
+PGHOST=localhost PGUSER=postgres PGPASSWORD=… supabase/tests/run.sh
 ```
 
-Fill in your Supabase credentials:
+The script creates the database `drawspace_test`, runs all migrations and then tries to read and change other people's data. It needs PostgreSQL 15 or newer, but no Supabase project.
 
-```ini
-# Supabase Project URL and Public Anon Key
-NEXT_PUBLIC_SUPABASE_URL=https://your-project-id.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
+## Limits
 
-# Supabase Service Role Key (kept strictly on server side for admin user management)
-SUPABASE_SERVICE_ROLE_KEY=your-supabase-service-role-key
-```
-
-### 3. Run Database Migrations
-Execute the SQL migration file in your **Supabase Dashboard → SQL Editor**:
-
-1. Open [`supabase/migrations/001_initial_schema.sql`](./supabase/migrations/001_initial_schema.sql).
-2. Copy and run the entire SQL script.
-3. This creates:
-   - `public.profiles` (auto-synced with `auth.users` via trigger)
-   - `public.boards`
-   - `public.board_members`
-   - `public.share_links`
-   - Helper functions (`is_admin`, `can_access_board`, `can_edit_board`)
-   - Strict Row Level Security (RLS) policies on all tables.
-
-### 4. First-Time Admin Account
-The trigger in `001_initial_schema.sql` automatically designates the **very first user** created in your database as the `admin`.
-
-You can create this account either:
-- By running `npm run dev` and registering the first user, or
-- Creating the first user via the Supabase Auth dashboard.
-
-### 5. Install Dependencies & Run Locally
-
-```bash
-npm install
-npm run dev
-```
-
-Open [http://localhost:3000](http://localhost:3000) in your browser.
-
----
-
-## 📖 Product Acceptance Scenario (End-to-End V1 Verification)
-
-1. **Admin Login**: Admin logs in at `/login`.
-2. **User Creation**: Admin navigates to `/admin/users` and creates "Rahul" with an initial password.
-3. **Member Login & Password Change**: Rahul logs in, goes to `/settings`, and changes his password.
-4. **Board Creation**: Admin creates board "System Architecture" from the `/dashboard`.
-5. **Drawing & Autosave**: Admin draws shapes on the board. The header displays `Saving…` then `Saved`.
-6. **Member Sharing**: Admin clicks `Share` and adds Rahul as `Editor`.
-7. **Realtime Multi-User Collaboration**:
-   - Rahul opens the board in a separate window.
-   - Admin and Rahul see each other's presence avatars live.
-   - Rahul draws a node; Admin sees the update live without refreshing.
-8. **Permissions Enforcement**: Admin changes Rahul's permission to `Viewer`. Rahul's canvas immediately becomes read-only (`View Only`).
-9. **Share Link**: Admin creates a shareable link in `/share/<token>` mode and sends it to guest collaborators.
-
----
-
-## 🚢 Production Deployment (Vercel)
-
-1. Push code to your GitHub repository.
-2. Import the repository in [Vercel](https://vercel.com).
-3. Set the Environment Variables in Vercel project settings:
-   - `NEXT_PUBLIC_SUPABASE_URL`
-   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-4. Deploy!
-
----
-
-## 🔒 Security Best Practices Implemented
-
-- **No client-side role trust**: Admin privileges are derived server-side from PostgreSQL profiles and session data.
-- **Service Role isolation**: `SUPABASE_SERVICE_ROLE_KEY` is only imported in Server API route handlers (`app/api/admin/*`), never in client components.
-- **Hashed Share Tokens**: Raw share tokens are not stored plaintext in the database; only SHA-256 hashes (`token_hash`) are persisted.
-- **PostgreSQL RLS**: Direct Supabase queries are bounded by database-level security policies.
+- If two people change the same shape at the same moment, the later change wins.
+- Live drawing uses open Supabase channels. Somebody with the site's public key and the exact ID of a board could follow what is being drawn.

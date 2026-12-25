@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: http://localhost:54321
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: only-for-the-build
+          SUPABASE_SERVICE_ROLE_KEY: only-for-the-build
+
+  access-rules:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: only-for-ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: only-for-ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rules after the single migrations
+        run: supabase/tests/run.sh
+      - name: Rules after the complete schema
+        run: supabase/tests/run.sh
+        env:
+          MIGRATIONS: migrations/000_full_schema.sql migrations/004_user_registration_and_chat_defaults.sql migrations/005_close_access_holes.sql
