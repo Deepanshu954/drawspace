@@ -63,10 +63,13 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- Ensure default channels exist
+-- The default channels need an owner. Migration 005 also creates them when the first admin signs up.
 INSERT INTO public.channels (id, name, description, is_private, created_by)
-VALUES 
-  ('00000000-0000-0000-0000-000000000001', 'general', 'General team discussions and whiteboard ideas', false, 'd1e6fbf0-4423-4b32-93aa-5cd87d005de8'),
-  ('00000000-0000-0000-0000-000000000002', 'whiteboards', 'Share live canvas links and brainstorm', false, 'd1e6fbf0-4423-4b32-93aa-5cd87d005de8'),
-  ('00000000-0000-0000-0000-000000000003', 'code-snippets', 'Code snippets, algorithms, and technical specs', false, 'd1e6fbf0-4423-4b32-93aa-5cd87d005de8')
+SELECT channel.id::uuid, channel.name, channel.description, false, admin.id
+FROM (VALUES
+  ('00000000-0000-0000-0000-000000000001', 'general', 'General team discussions and whiteboard ideas'),
+  ('00000000-0000-0000-0000-000000000002', 'whiteboards', 'Share live canvas links and brainstorm'),
+  ('00000000-0000-0000-0000-000000000003', 'code-snippets', 'Code snippets, algorithms, and technical specs')
+) AS channel (id, name, description)
+CROSS JOIN (SELECT id FROM public.profiles WHERE role = 'admin' ORDER BY created_at LIMIT 1) AS admin
 ON CONFLICT (name) DO NOTHING;

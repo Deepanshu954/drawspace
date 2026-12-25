@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Lock, User, Mail, AlertCircle, CheckCircle2, UserPlus, LogIn } from 'lucide-react';
@@ -10,7 +9,9 @@ import { Lock, User, Mail, AlertCircle, CheckCircle2, UserPlus, LogIn } from 'lu
 export function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get('redirectTo') || '/dashboard';
+  // Only pages of this site: a link such as ?redirectTo=https://… must not lead somewhere else.
+  const requestedPage = searchParams.get('redirectTo') ?? '';
+  const redirectTo = /^\/(?![/\\])/.test(requestedPage) ? requestedPage : '/dashboard';
   const urlError = searchParams.get('error');
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -49,66 +50,18 @@ export function LoginForm() {
     setIsLoading(true);
 
     try {
-      // 1. Resolve identifier to email if username was entered
-      let targetEmail = idVal;
-      if (!idVal.includes('@')) {
-        const res = await fetch('/api/auth/resolve-identifier', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ identifier: idVal }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || 'No account found with this username');
-        }
-        targetEmail = data.email;
-
-        if (data.status === 'pending') {
-          throw new Error(
-            'Your registration is currently pending administrator confirmation. Please check back once approved.'
-          );
-        }
-
-        if (data.is_active === false) {
-          throw new Error(
-            'Your account is deactivated. Please contact your workspace administrator.'
-          );
-        }
-      }
-
-      // 2. Sign in with resolved email and password
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: targetEmail,
-        password: loginPassword,
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: idVal, password: loginPassword }),
       });
-
-      if (error) {
-        throw new Error(error.message);
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        throw new Error(data?.error || 'Sign-in failed. Please try again.');
       }
 
-      if (data.user) {
-        // Double-check profile status and activation
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('is_active, status, role')
-          .eq('id', data.user.id)
-          .single();
-
-        if (profile) {
-          if (profile.status === 'pending' || !profile.is_active) {
-            await supabase.auth.signOut();
-            throw new Error(
-              profile.status === 'pending'
-                ? 'Your access request is pending administrator confirmation.'
-                : 'Your account is deactivated. Contact an administrator.'
-            );
-          }
-        }
-
-        router.push(redirectTo);
-        router.refresh();
-      }
+      router.push(redirectTo);
+      router.refresh();
     } catch (err: any) {
       setErrorMessage(err.message || 'Failed to sign in. Please try again.');
       setIsLoading(false);
